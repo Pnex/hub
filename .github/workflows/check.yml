@@ -1,0 +1,52 @@
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Every commit is signed off
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for c in $(git rev-list "$BASE..$HEAD"); do
+            git show -s --format=%B "$c" | grep -q '^Signed-off-by: ' || { echo "::error::$c has no Signed-off-by line (git commit -s)"; missing=1; }
+          done
+          exit $missing
+  kits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hub
+      # shortcut: builds the CLI from pnex-rs main because no release carries `pnex kit` yet; download the release archive once one does.
+      - uses: actions/checkout@v4
+        with:
+          repository: Pnex/pnex-rs
+          path: pnex-rs
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pnex-rs
+      - name: Build pnex
+        run: cargo build --release -p pnex-cli --manifest-path pnex-rs/Cargo.toml
+      - name: Check every kit
+        run: |
+          shopt -s nullglob
+          status=0
+          for k in hub/kits/*/; do
+            echo "== $k"
+            pnex-rs/target/release/pnex kit check "$k" || status=1
+          done
+          exit $status
