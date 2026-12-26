@@ -1,0 +1,16 @@
+apiVersion: pnex.io/v1
+kind: Kit
+metadata:
+  name: pump-watch
+spec:
+  version: "0.1.0"
+  pnex: ">=0.4.0, <0.5.0"
+  maturity: draft
+  slots:
+    - { name: ops, kind: NotifyChannel }
+  params:
+    - { name: pump, default: pump-1 }
+    - { name: silent_minutes, default: 10 }
+  test:
+    binds: { ops: Night desk }
+    sets: { silent_minutes: 5 }

@@ -1,0 +1,9 @@
+apiVersion: pnex.io/v1
+kind: Rule
+metadata: { name: Pump silent }
+spec:
+  channel_id: "${slot:ops}"
+  condition:
+    kind: silence
+    device_id: "${param:pump}"
+    silent_minutes: "${param:silent_minutes}"
