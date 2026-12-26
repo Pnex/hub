@@ -50,3 +50,38 @@ jobs:
             pnex-rs/target/release/pnex kit check "$k" || status=1
           done
           exit $status
+      # Each kit installs in a throwaway PNeX: the stack of pnex-rs from its published
+      # images, signed in as its bootstrap person (dev secrets, nothing real).
+      - name: Start a throwaway PNeX
+        if: hashFiles('hub/kits/*/kit.yaml') != ''
+        working-directory: pnex-rs
+        env:
+          PNEX_IMAGE_TAG: ci
+        run: |
+          docker pull docker.io/shanisma/pnex-server-rs:main
+          docker tag docker.io/shanisma/pnex-server-rs:main pnex-server:ci
+          docker compose -f compose.yaml -f compose.app.yaml -f compose.ci.yaml up -d --no-build pnex-server
+          for i in $(seq 1 90); do
+            curl -fsS http://localhost:5150/health/ready >/dev/null 2>&1 && exit 0
+            sleep 2
+          done
+          echo "::error::PNeX not ready after 180 s"
+          docker compose -f compose.yaml -f compose.app.yaml -f compose.ci.yaml logs --tail 200 pnex-server rauthy
+          exit 1
+      - name: Test every kit
+        if: hashFiles('hub/kits/*/kit.yaml') != ''
+        run: |
+          tokens=$(curl -fsS -A pnex-hub-ci http://localhost:8080/auth/v1/oidc/token \
+            -d grant_type=password -d client_id=pnex \
+            -d username=admin@example.com -d password=admin-pass)
+          mkdir -p ~/.config/pnex
+          jq --argjson exp "$(( $(date +%s) + 3000 ))" \
+            '{url: "http://localhost:5150", org: null, access_token, refresh_token, expires_at: $exp}' \
+            <<<"$tokens" > ~/.config/pnex/session.json
+          status=0
+          for k in hub/kits/*/; do
+            echo "== $k"
+            # --yes: fixtures may write a secret, here in a throwaway org only.
+            pnex-rs/target/release/pnex kit test --yes "$k" || status=1
+          done
+          exit $status
