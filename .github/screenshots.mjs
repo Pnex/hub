@@ -16,10 +16,8 @@ const res = await fetch(`${base}/api/v1/dashboards?limit=20`, {
 });
 if (!res.ok) throw new Error(`dashboards: ${res.status} ${await res.text()}`);
 const { results } = await res.json();
-const pages = [
-  [`kit-${kit}`, `/kits?name=${encodeURIComponent(kit)}`],
-  ...results.map((d) => [`dashboard-${d.id}`, `/dashboards?id=${d.id}`]),
-];
+// No Kits page: the throwaway PNeX has no tap, so it would show nothing.
+const pages = results.map((d) => [`dashboard-${d.id}`, `/dashboards?id=${d.id}`]);
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
