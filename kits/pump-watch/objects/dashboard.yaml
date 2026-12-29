@@ -1,4 +1,4 @@
 apiVersion: pnex.io/v1
 kind: Dashboard
-metadata: { name: pump-watch }
+metadata: { name: pump_watch }
 spec: { name: Pump watch }
