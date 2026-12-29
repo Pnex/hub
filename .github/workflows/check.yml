@@ -29,25 +29,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: hub
-      # shortcut: builds the CLI from pnex-rs main because no release carries `pnex kit` yet; download the release archive once one does.
+      # The compose files of the throwaway PNeX.
       - uses: actions/checkout@v4
         with:
           repository: Pnex/pnex-rs
           path: pnex-rs
-          submodules: recursive
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: pnex-rs
-      - name: Build pnex
-        run: cargo build --release -p pnex-cli --manifest-path pnex-rs/Cargo.toml
+      # The CLI of the latest green main, as its server image below: no release
+      # carries `pnex kit` yet.
+      - name: Download pnex
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p bin
+          cd bin
+          gh release download nightly -R Pnex/pnex-rs \
+            -p pnex-cli-x86_64-unknown-linux-musl.tar.gz -p SHA256SUMS
+          grep ' pnex-cli-x86_64-unknown-linux-musl.tar.gz$' SHA256SUMS | sha256sum -c -
+          tar xzf pnex-cli-x86_64-unknown-linux-musl.tar.gz
+          echo "$PWD" >> "$GITHUB_PATH"
       - name: Check every kit
         run: |
           shopt -s nullglob
           status=0
           for k in hub/kits/*/; do
             echo "== $k"
-            pnex-rs/target/release/pnex kit check "$k" || status=1
+            pnex kit check "$k" || status=1
           done
           exit $status
       # Each kit installs in a throwaway PNeX: the stack of pnex-rs from its published
@@ -78,10 +84,36 @@ jobs:
           jq --argjson exp "$(( $(date +%s) + 3000 ))" \
             '{url: "http://localhost:5150", org: null, access_token, refresh_token, expires_at: $exp}' \
             <<<"$tokens" > ~/.config/pnex/session.json
+          set -o pipefail
           status=0
           for k in hub/kits/*/; do
             echo "== $k"
             # --yes: fixtures may write a secret, here in a throwaway org only.
-            pnex-rs/target/release/pnex kit test --yes "$k" || status=1
+            # --keep: the org stays for the screenshots.
+            pnex kit test --yes --keep "$k" | tee test.out || status=1
+            org=$(sed -n 's/^Organisation \([0-9]*\) kept.*/\1/p' test.out)
+            [ -n "$org" ] && echo "$(basename "$k") $org" >> kept.txt
           done
           exit $status
+      # What a reviewer looks at: the kit's page and its dashboards, as installed.
+      - name: Screenshots
+        if: ${{ !cancelled() && hashFiles('kept.txt') != '' }}
+        run: |
+          # The script sits next to its node_modules: an ES module ignores NODE_PATH.
+          npm install --no-save --prefix .shots playwright@1.63.0
+          .shots/node_modules/.bin/playwright install --with-deps chromium
+          cp hub/.github/screenshots.mjs .shots/
+          while read -r kit org; do
+            node .shots/screenshots.mjs "$kit" "$org" "shots/$kit"
+          done < kept.txt
+          {
+            echo "### Screenshots"
+            echo "In the artifact \`screenshots\` of this run:"
+            find shots -name '*.png' | sort | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('shots/**') != '' }}
+        with:
+          name: screenshots
+          path: shots
+          retention-days: 30
