@@ -7,3 +7,4 @@ spec:
     kind: silence
     device_id: "${param:pump}"
     silent_minutes: "${param:silent_minutes}"
+    hold_minutes: 2
